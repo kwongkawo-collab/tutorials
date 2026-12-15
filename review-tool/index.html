@@ -1,0 +1,374 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="審片時間點工具：播放影片時一按記錄時間點與意見，匯出清單逐項修改。">
+<title>審片時間點工具</title>
+<style>
+  :root {
+    --bg: #14171c;
+    --surface: #1d2129;
+    --surface-2: #262c38;
+    --text: #eceff4;
+    --muted: #9aa5b5;
+    --accent: #4da3ff;
+    --accent-text: #0b1220;
+    --danger: #ff7a7a;
+    --border: #333b4a;
+    --radius: 14px;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif;
+    line-height: 1.6;
+  }
+  main { max-width: 920px; margin: 0 auto; padding: 20px 16px 64px; }
+  h1 { font-size: 1.5rem; margin: 8px 0 4px; }
+  .sub { color: var(--muted); margin: 0 0 20px; font-size: 0.95rem; }
+  .stage {
+    background: #000;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    overflow: hidden;
+    aspect-ratio: 16 / 9;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    position: relative;
+  }
+  .stage.dragover { outline: 3px dashed var(--accent); outline-offset: -6px; }
+  video { width: 100%; height: 100%; display: none; background: #000; }
+  .stage.has-video video { display: block; }
+  .stage.has-video .empty { display: none; }
+  .empty { text-align: center; color: var(--muted); padding: 24px; }
+  .empty strong { color: var(--text); display: block; font-size: 1.1rem; margin-bottom: 6px; }
+  .row { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 14px; align-items: center; }
+  button, .file-btn {
+    font: inherit;
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    color: var(--text);
+    border-radius: 10px;
+    padding: 10px 16px;
+    cursor: pointer;
+  }
+  button:hover, .file-btn:hover { border-color: var(--accent); }
+  button:focus-visible, .file-btn:focus-visible, input:focus-visible, textarea:focus-visible {
+    outline: 3px solid var(--accent);
+    outline-offset: 2px;
+  }
+  .mark-btn {
+    flex: 1 1 260px;
+    background: var(--accent);
+    color: var(--accent-text);
+    border: none;
+    font-size: 1.25rem;
+    font-weight: 700;
+    padding: 18px 20px;
+    border-radius: var(--radius);
+  }
+  .mark-btn:active { transform: scale(0.99); }
+  input[type="url"], input[type="text"], textarea, select {
+    font: inherit;
+    background: var(--surface);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 10px 12px;
+  }
+  input[type="url"] { flex: 1 1 240px; }
+  .time-now { font-variant-numeric: tabular-nums; color: var(--muted); }
+  .panel {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 16px;
+    margin-top: 20px;
+  }
+  .panel h2 { font-size: 1.1rem; margin: 0 0 10px; }
+  .note-row { display: flex; gap: 10px; flex-wrap: wrap; }
+  .note-row input { flex: 1 1 260px; }
+  ul.marks { list-style: none; margin: 14px 0 0; padding: 0; }
+  ul.marks li {
+    display: flex;
+    gap: 10px;
+    align-items: flex-start;
+    padding: 10px 0;
+    border-top: 1px solid var(--border);
+  }
+  .tcode {
+    font-variant-numeric: tabular-nums;
+    font-weight: 700;
+    color: var(--accent);
+    background: none;
+    border: none;
+    padding: 2px 4px;
+    white-space: nowrap;
+  }
+  .mnote { flex: 1; word-break: break-word; }
+  .mnote[contenteditable="true"] { outline: 1px dashed var(--border); border-radius: 6px; padding: 2px 6px; }
+  .del { color: var(--danger); padding: 2px 8px; }
+  .empty-list { color: var(--muted); }
+  .hint { color: var(--muted); font-size: 0.9rem; margin-top: 10px; }
+  .toast {
+    position: fixed;
+    left: 50%;
+    bottom: 24px;
+    transform: translateX(-50%) translateY(20px);
+    background: var(--surface-2);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    padding: 10px 20px;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.2s, transform 0.2s;
+  }
+  .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+  kbd {
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-bottom-width: 2px;
+    border-radius: 6px;
+    padding: 0 6px;
+    font-family: inherit;
+  }
+  @media (max-width: 560px) {
+    .mark-btn { font-size: 1.15rem; padding: 16px; }
+    h1 { font-size: 1.3rem; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <h1>審片時間點工具</h1>
+  <p class="sub">播放影片時，看到需要修改的位置便按一下，記錄時間點與意見；審完複製清單，逐項修改。影片只在本機播放，不會上傳。</p>
+
+  <div class="stage" id="stage">
+    <video id="player" controls playsinline></video>
+    <div class="empty">
+      <strong>將影片拖到這裡</strong>
+      或按下方「選擇影片檔案」。支援 MP4、WebM、MOV 等瀏覽器可播放的格式。
+    </div>
+  </div>
+
+  <div class="row">
+    <label class="file-btn" for="fileInput">選擇影片檔案</label>
+    <input type="file" id="fileInput" accept="video/*" hidden>
+    <input type="url" id="urlInput" placeholder="或貼上直接指向影片檔的網址">
+    <button id="loadUrl" type="button">載入網址</button>
+  </div>
+  <p class="hint" id="fileName"></p>
+
+  <div class="row">
+    <button class="mark-btn" id="markBtn" type="button">記錄時間點（M）</button>
+  </div>
+  <div class="row">
+    <span class="time-now" id="timeNow">目前時間 00:00.0</span>
+    <button id="back5" type="button">快退 5 秒</button>
+    <button id="fwd5" type="button">快進 5 秒</button>
+    <button id="frameBack" type="button">上一格</button>
+    <button id="frameFwd" type="button">下一格</button>
+    <label>速度
+      <select id="speed">
+        <option value="0.5">0.5×</option>
+        <option value="0.75">0.75×</option>
+        <option value="1" selected>1×</option>
+        <option value="1.5">1.5×</option>
+        <option value="2">2×</option>
+      </select>
+    </label>
+  </div>
+
+  <section class="panel" aria-label="時間點清單">
+    <h2>時間點清單 <span class="time-now" id="count"></span></h2>
+    <div class="note-row">
+      <input type="text" id="noteInput" placeholder="意見（可留空，稍後再填）">
+      <button id="addNote" type="button">加入目前時間點</button>
+    </div>
+    <ul class="marks" id="marks"></ul>
+    <p class="empty-list" id="emptyList">尚未記錄任何時間點。</p>
+    <div class="row">
+      <button id="copyBtn" type="button">複製清單</button>
+      <button id="exportBtn" type="button">匯出 .txt</button>
+      <button id="clearBtn" type="button">清除全部</button>
+    </div>
+    <p class="hint">按 <kbd>M</kbd> 記錄時間點；按時間碼跳回該位置；意見文字可直接點按修改。清單保存在此瀏覽器，重新開啟同一影片會接續舊清單。</p>
+  </section>
+</main>
+<div class="toast" id="toast" role="status"></div>
+
+<script>
+(function () {
+  var player = document.getElementById('player');
+  var stage = document.getElementById('stage');
+  var fileInput = document.getElementById('fileInput');
+  var urlInput = document.getElementById('urlInput');
+  var fileName = document.getElementById('fileName');
+  var noteInput = document.getElementById('noteInput');
+  var marksEl = document.getElementById('marks');
+  var emptyList = document.getElementById('emptyList');
+  var countEl = document.getElementById('count');
+  var timeNow = document.getElementById('timeNow');
+  var toast = document.getElementById('toast');
+
+  var currentKey = 'review-tool:default';
+  var marks = load(currentKey);
+
+  function load(key) {
+    try {
+      var raw = localStorage.getItem(key);
+      var data = raw ? JSON.parse(raw) : [];
+      return Array.isArray(data) ? data : [];
+    } catch (e) { return []; }
+  }
+  function save() {
+    try { localStorage.setItem(currentKey, JSON.stringify(marks)); } catch (e) {}
+  }
+  function fmt(t) {
+    if (!isFinite(t) || t < 0) t = 0;
+    var m = Math.floor(t / 60);
+    var s = t - m * 60;
+    var ss = s.toFixed(1);
+    if (s < 10) ss = '0' + ss;
+    return (m < 10 ? '0' : '') + m + ':' + ss;
+  }
+  function showToast(msg) {
+    toast.textContent = msg;
+    toast.classList.add('show');
+    setTimeout(function () { toast.classList.remove('show'); }, 1800);
+  }
+  function render() {
+    marks.sort(function (a, b) { return a.t - b.t; });
+    marksEl.innerHTML = '';
+    marks.forEach(function (mk, i) {
+      var li = document.createElement('li');
+      var tc = document.createElement('button');
+      tc.type = 'button';
+      tc.className = 'tcode';
+      tc.textContent = fmt(mk.t);
+      tc.title = '跳到此時間點';
+      tc.addEventListener('click', function () {
+        if (player.src) { player.currentTime = mk.t; player.play(); }
+      });
+      var note = document.createElement('span');
+      note.className = 'mnote';
+      note.contentEditable = 'true';
+      note.textContent = mk.note || '（未填意見）';
+      note.addEventListener('blur', function () {
+        var v = note.textContent.trim();
+        mk.note = (v === '（未填意見）') ? '' : v;
+        save(); render();
+      });
+      var del = document.createElement('button');
+      del.type = 'button';
+      del.className = 'del';
+      del.textContent = '刪除';
+      del.addEventListener('click', function () {
+        marks.splice(i, 1); save(); render();
+      });
+      li.appendChild(tc); li.appendChild(note); li.appendChild(del);
+      marksEl.appendChild(li);
+    });
+    emptyList.style.display = marks.length ? 'none' : 'block';
+    countEl.textContent = marks.length ? '（共 ' + marks.length + ' 項）' : '';
+  }
+  function addMark() {
+    if (!player.src) { showToast('請先載入影片'); return; }
+    marks.push({ t: Math.round(player.currentTime * 10) / 10, note: noteInput.value.trim() });
+    noteInput.value = '';
+    save(); render();
+    showToast('已記錄 ' + fmt(player.currentTime));
+  }
+  function setSource(src, label, key) {
+    player.src = src;
+    stage.classList.add('has-video');
+    fileName.textContent = label;
+    currentKey = 'review-tool:' + key;
+    marks = load(currentKey);
+    render();
+  }
+  function handleFile(file) {
+    if (!file) return;
+    setSource(URL.createObjectURL(file), '檔案：' + file.name, 'file:' + file.name + ':' + file.size);
+  }
+
+  fileInput.addEventListener('change', function () { handleFile(fileInput.files[0]); });
+  ['dragenter', 'dragover'].forEach(function (ev) {
+    stage.addEventListener(ev, function (e) { e.preventDefault(); stage.classList.add('dragover'); });
+  });
+  ['dragleave', 'drop'].forEach(function (ev) {
+    stage.addEventListener(ev, function (e) { e.preventDefault(); stage.classList.remove('dragover'); });
+  });
+  stage.addEventListener('drop', function (e) {
+    var f = e.dataTransfer.files && e.dataTransfer.files[0];
+    handleFile(f);
+  });
+  document.getElementById('loadUrl').addEventListener('click', function () {
+    var u = urlInput.value.trim();
+    if (!u) { showToast('請先貼上網址'); return; }
+    if (/youtube\.com|youtu\.be|facebook\.com/.test(u)) {
+      showToast('此類連結不能直接播放，請用本機檔案');
+      return;
+    }
+    setSource(u, '網址：' + u, 'url:' + u);
+  });
+  document.getElementById('markBtn').addEventListener('click', addMark);
+  document.getElementById('addNote').addEventListener('click', addMark);
+  noteInput.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') { e.preventDefault(); addMark(); }
+  });
+  document.addEventListener('keydown', function (e) {
+    var tag = (e.target && e.target.tagName) || '';
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || e.target.isContentEditable) return;
+    if (e.key === 'm' || e.key === 'M') { e.preventDefault(); addMark(); }
+  });
+  document.getElementById('back5').addEventListener('click', function () { player.currentTime = Math.max(0, player.currentTime - 5); });
+  document.getElementById('fwd5').addEventListener('click', function () { player.currentTime = player.currentTime + 5; });
+  document.getElementById('frameBack').addEventListener('click', function () { player.pause(); player.currentTime = Math.max(0, player.currentTime - 1 / 30); });
+  document.getElementById('frameFwd').addEventListener('click', function () { player.pause(); player.currentTime = player.currentTime + 1 / 30; });
+  document.getElementById('speed').addEventListener('change', function (e) { player.playbackRate = parseFloat(e.target.value); });
+  player.addEventListener('timeupdate', function () {
+    timeNow.textContent = '目前時間 ' + fmt(player.currentTime);
+  });
+  function listText() {
+    return marks.slice().sort(function (a, b) { return a.t - b.t; })
+      .map(function (mk) { return fmt(mk.t) + ' ' + (mk.note || ''); })
+      .join('\n');
+  }
+  document.getElementById('copyBtn').addEventListener('click', function () {
+    if (!marks.length) { showToast('清單是空的'); return; }
+    var text = listText();
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(function () { showToast('已複製清單'); });
+    } else {
+      var ta = document.createElement('textarea');
+      ta.value = text; document.body.appendChild(ta);
+      ta.select(); document.execCommand('copy');
+      document.body.removeChild(ta);
+      showToast('已複製清單');
+    }
+  });
+  document.getElementById('exportBtn').addEventListener('click', function () {
+    if (!marks.length) { showToast('清單是空的'); return; }
+    var blob = new Blob([listText()], { type: 'text/plain;charset=utf-8' });
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'review-marks.txt';
+    a.click();
+    URL.revokeObjectURL(a.href);
+  });
+  document.getElementById('clearBtn').addEventListener('click', function () {
+    if (!marks.length) return;
+    if (confirm('確定清除全部時間點？')) { marks = []; save(); render(); }
+  });
+
+  render();
+})();
+</script>
+</body>
+</html>
